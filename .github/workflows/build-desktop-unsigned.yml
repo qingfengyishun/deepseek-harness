@@ -35,7 +35,7 @@ env:
 jobs:
   macos-arm64:
     if: inputs.macos_arm64
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 120
     defaults:
       run:
@@ -79,13 +79,24 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p /tmp/dist-collect
-          for d in apps/desktop/release apps/desktop/dist apps/desktop/out; do
+          # unsigned 构建产物落在 apps/desktop/.desktop-build/targets/mac-{arm64,x64}/unsigned-artifacts/
+          for d in \
+            apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts \
+            apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts \
+            apps/desktop/release \
+            apps/desktop/dist \
+            apps/desktop/out; do
             if [ -d "$d" ]; then
               echo "=== $d ==="
               ls -la "$d" || true
               cp -Rv "$d"/. /tmp/dist-collect/ || true
             fi
           done
+          find /tmp/dist-collect -name '*.blockmap' -delete 2>/dev/null || true
+          find /tmp/dist-collect -name '*__uninstaller*' -delete 2>/dev/null || true
+          find /tmp/dist-collect -type d -name '*-unpacked' -exec rm -rf {} + 2>/dev/null || true
+          find /tmp/dist-collect -type d -name '.nsis-*' -exec rm -rf {} + 2>/dev/null || true
+          echo "=== final artifacts ==="
           ls -la /tmp/dist-collect
 
       - name: Upload macOS arm64 artifacts
@@ -129,13 +140,24 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p /tmp/dist-collect
-          for d in apps/desktop/release apps/desktop/dist apps/desktop/out; do
+          # unsigned 构建产物落在 apps/desktop/.desktop-build/targets/mac-{arm64,x64}/unsigned-artifacts/
+          for d in \
+            apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts \
+            apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts \
+            apps/desktop/release \
+            apps/desktop/dist \
+            apps/desktop/out; do
             if [ -d "$d" ]; then
               echo "=== $d ==="
               ls -la "$d" || true
               cp -Rv "$d"/. /tmp/dist-collect/ || true
             fi
           done
+          find /tmp/dist-collect -name '*.blockmap' -delete 2>/dev/null || true
+          find /tmp/dist-collect -name '*__uninstaller*' -delete 2>/dev/null || true
+          find /tmp/dist-collect -type d -name '*-unpacked' -exec rm -rf {} + 2>/dev/null || true
+          find /tmp/dist-collect -type d -name '.nsis-*' -exec rm -rf {} + 2>/dev/null || true
+          echo "=== final artifacts ==="
           ls -la /tmp/dist-collect
 
       - name: Upload macOS x64 artifacts
@@ -192,13 +214,25 @@ jobs:
       - name: Collect artifacts
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\dist-collect" | Out-Null
-          foreach ($d in @('apps/desktop/release', 'apps/desktop/dist', 'apps/desktop/out')) {
+          # unsigned 构建产物落在 apps/desktop/.desktop-build/targets/win-{x64,arm64}/unsigned-artifacts/
+          $paths = @(
+            'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts',
+            'apps/desktop/.desktop-build/targets/win-arm64/unsigned-artifacts',
+            'apps/desktop/release',
+            'apps/desktop/dist',
+            'apps/desktop/out'
+          )
+          foreach ($d in $paths) {
             if (Test-Path $d) {
               Write-Host "=== $d ==="
               Get-ChildItem $d | Format-Table Name, Length
               Copy-Item -Path "$d\*" -Destination "$env:RUNNER_TEMP\dist-collect" -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
+          # 删除 blockmap / __uninstaller / win-unpacked / .nsis-* 目录
+          Get-ChildItem "$env:RUNNER_TEMP\dist-collect" -Recurse -Include *.blockmap, *__uninstaller* | Remove-Item -Force -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\dist-collect" -Directory -Recurse | Where-Object { $_.Name -like '*-unpacked' -or $_.Name -like '.nsis-*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host "=== final artifacts ==="
           Get-ChildItem "$env:RUNNER_TEMP\dist-collect"
 
       - name: Upload Windows x64 artifacts
@@ -242,13 +276,25 @@ jobs:
       - name: Collect artifacts
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\dist-collect" | Out-Null
-          foreach ($d in @('apps/desktop/release', 'apps/desktop/dist', 'apps/desktop/out')) {
+          # unsigned 构建产物落在 apps/desktop/.desktop-build/targets/win-{x64,arm64}/unsigned-artifacts/
+          $paths = @(
+            'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts',
+            'apps/desktop/.desktop-build/targets/win-arm64/unsigned-artifacts',
+            'apps/desktop/release',
+            'apps/desktop/dist',
+            'apps/desktop/out'
+          )
+          foreach ($d in $paths) {
             if (Test-Path $d) {
               Write-Host "=== $d ==="
               Get-ChildItem $d | Format-Table Name, Length
               Copy-Item -Path "$d\*" -Destination "$env:RUNNER_TEMP\dist-collect" -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
+          # 删除 blockmap / __uninstaller / win-unpacked / .nsis-* 目录
+          Get-ChildItem "$env:RUNNER_TEMP\dist-collect" -Recurse -Include *.blockmap, *__uninstaller* | Remove-Item -Force -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\dist-collect" -Directory -Recurse | Where-Object { $_.Name -like '*-unpacked' -or $_.Name -like '.nsis-*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host "=== final artifacts ==="
           Get-ChildItem "$env:RUNNER_TEMP\dist-collect"
 
       - name: Upload Windows arm64 artifacts
