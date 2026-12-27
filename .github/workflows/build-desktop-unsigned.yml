@@ -1,0 +1,151 @@
+name: Build Desktop (unsigned) · macOS + Windows
+
+# 基于 dsh-v0.4.0-rc.1 tag，使用 GitHub-hosted runner 构建未签名的 macOS / Windows 桌面安装包。
+# 与上游 macos-package.yml / windows-package.yml 的差异：
+#   - runs-on 改为 GitHub-hosted runner（macos-14 / windows-latest）
+#   - 跳过 notarization / 签名（无证书）
+#   - 跳过 self-hosted 留存 / 发布流程，直接 upload-artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: '要构建的目标平台'
+        type: choice
+        options:
+          - all
+          - macos-arm64
+          - macos-x64
+          - windows-x64
+          - windows-arm64
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+
+jobs:
+  macos:
+    if: ${{ inputs.targets == 'all' || inputs.targets == 'macos-arm64' || inputs.targets == 'macos-x64' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-14
+          - arch: x64
+            runner: macos-13
+        # 单平台时只构建对应 arch
+        exclude:
+          - ${{ inputs.targets == 'macos-arm64' && { arch: 'x64' } || { arch: '__none__' } }}
+          - ${{ inputs.targets == 'macos-x64' && { arch: 'arm64' } || { arch: '__none__' } }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      DSH_DESKTOP_TARGET_PLATFORM: darwin
+      DSH_DESKTOP_TARGET_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop (unsigned)
+        run: pnpm run package:desktop:mac:${{ matrix.arch }}:unsigned
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p /tmp/dist-collect
+          # desktop 构建产物通常落在 apps/desktop/release 或 apps/desktop/dist
+          for d in apps/desktop/release apps/desktop/dist apps/desktop/out; do
+            if [ -d "$d" ]; then
+              echo "=== $d ==="
+              ls -la "$d" || true
+              cp -Rv "$d"/. /tmp/dist-collect/ || true
+            fi
+          done
+          ls -la /tmp/dist-collect
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-desktop-macos-${{ matrix.arch }}
+          path: /tmp/dist-collect/
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows:
+    if: ${{ inputs.targets == 'all' || inputs.targets == 'windows-x64' || inputs.targets == 'windows-arm64' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+          - arch: arm64
+        exclude:
+          - ${{ inputs.targets == 'windows-x64' && { arch: 'arm64' } || { arch: '__none__' } }}
+          - ${{ inputs.targets == 'windows-arm64' && { arch: 'x64' } || { arch: '__none__' } }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DSH_DESKTOP_TARGET_PLATFORM: win32
+      DSH_DESKTOP_TARGET_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop (unsigned)
+        run: pnpm run package:desktop:win:${{ matrix.arch }}:unsigned
+
+      - name: Collect artifacts
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\dist-collect" | Out-Null
+          foreach ($d in @('apps/desktop/release', 'apps/desktop/dist', 'apps/desktop/out')) {
+            if (Test-Path $d) {
+              Write-Host "=== $d ==="
+              Get-ChildItem $d | Format-Table Name, Length
+              Copy-Item -Path "$d\*" -Destination "$env:RUNNER_TEMP\dist-collect" -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Get-ChildItem "$env:RUNNER_TEMP\dist-collect"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-desktop-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist-collect/
+          if-no-files-found: warn
+          retention-days: 14
