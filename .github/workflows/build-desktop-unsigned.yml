@@ -9,17 +9,22 @@ name: Build Desktop (unsigned) · macOS + Windows
 on:
   workflow_dispatch:
     inputs:
-      targets:
-        description: '要构建的目标平台'
-        type: choice
-        options:
-          - all
-          - macos-arm64
-          - macos-x64
-          - windows-x64
-          - windows-arm64
-        default: all
-        required: true
+      macos_arm64:
+        description: '构建 macOS Apple Silicon (arm64)'
+        type: boolean
+        default: true
+      macos_x64:
+        description: '构建 macOS Intel (x64)'
+        type: boolean
+        default: false
+      windows_x64:
+        description: '构建 Windows x64'
+        type: boolean
+        default: true
+      windows_arm64:
+        description: '构建 Windows arm64'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,60 +33,37 @@ env:
   DSH_TELEMETRY_DISABLED: '1'
 
 jobs:
-  macos:
-    runs-on: ${{ matrix.runner }}
+  macos-arm64:
+    if: inputs.macos_arm64
+    runs-on: macos-14
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-14
-            target: macos-arm64
-          - arch: x64
-            runner: macos-13
-            target: macos-x64
     defaults:
       run:
         shell: bash
     env:
       DSH_DESKTOP_TARGET_PLATFORM: darwin
-      DSH_DESKTOP_TARGET_ARCH: ${{ matrix.arch }}
+      DSH_DESKTOP_TARGET_ARCH: arm64
     steps:
-      - name: Skip when not selected
-        if: inputs.targets != 'all' && inputs.targets != matrix.target
-        run: echo "Skip matrix.target=${{ matrix.target }}" && exit 0
-
-      - name: Fail-fast check (only selected)
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
-        run: echo "Building ${{ matrix.target }}"
-
       - uses: actions/checkout@v4
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         with:
           fetch-depth: 1
 
       - uses: pnpm/action-setup@v4
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         with:
           run_install: false
 
       - uses: actions/setup-node@v4
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         with:
           node-version: '24'
           cache: pnpm
 
       - name: Install dependencies
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         run: pnpm install --frozen-lockfile
 
       - name: Build desktop (unsigned)
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
-        run: pnpm run package:desktop:mac:${{ matrix.arch }}:unsigned
+        run: pnpm run package:desktop:mac:arm64:unsigned
 
       - name: Collect artifacts
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         run: |
           mkdir -p /tmp/dist-collect
           for d in apps/desktop/release apps/desktop/dist apps/desktop/out; do
@@ -93,63 +75,95 @@ jobs:
           done
           ls -la /tmp/dist-collect
 
-      - name: Upload macOS artifacts
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
+      - name: Upload macOS arm64 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: dsh-desktop-macos-${{ matrix.arch }}
+          name: dsh-desktop-macos-arm64
           path: /tmp/dist-collect/
           if-no-files-found: warn
           retention-days: 14
 
-  windows:
-    runs-on: windows-latest
+  macos-x64:
+    if: inputs.macos_x64
+    runs-on: macos-13
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            target: windows-x64
-          - arch: arm64
-            target: windows-arm64
     defaults:
       run:
-        shell: pwsh
+        shell: bash
     env:
-      DSH_DESKTOP_TARGET_PLATFORM: win32
-      DSH_DESKTOP_TARGET_ARCH: ${{ matrix.arch }}
+      DSH_DESKTOP_TARGET_PLATFORM: darwin
+      DSH_DESKTOP_TARGET_ARCH: x64
     steps:
-      - name: Skip when not selected
-        if: inputs.targets != 'all' && inputs.targets != matrix.target
-        run: Write-Host "Skip $($env:TARGET)"
-
       - uses: actions/checkout@v4
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         with:
           fetch-depth: 1
 
       - uses: pnpm/action-setup@v4
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         with:
           run_install: false
 
       - uses: actions/setup-node@v4
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         with:
           node-version: '24'
           cache: pnpm
 
       - name: Install dependencies
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
         run: pnpm install --frozen-lockfile
 
       - name: Build desktop (unsigned)
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
-        run: pnpm run package:desktop:win:${{ matrix.arch }}:unsigned
+        run: pnpm run package:desktop:mac:x64:unsigned
 
       - name: Collect artifacts
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
+        run: |
+          mkdir -p /tmp/dist-collect
+          for d in apps/desktop/release apps/desktop/dist apps/desktop/out; do
+            if [ -d "$d" ]; then
+              echo "=== $d ==="
+              ls -la "$d" || true
+              cp -Rv "$d"/. /tmp/dist-collect/ || true
+            fi
+          done
+          ls -la /tmp/dist-collect
+
+      - name: Upload macOS x64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-desktop-macos-x64
+          path: /tmp/dist-collect/
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-x64:
+    if: inputs.windows_x64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DSH_DESKTOP_TARGET_PLATFORM: win32
+      DSH_DESKTOP_TARGET_ARCH: x64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop (unsigned)
+        run: pnpm run package:desktop:win:x64:unsigned
+
+      - name: Collect artifacts
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\dist-collect" | Out-Null
           foreach ($d in @('apps/desktop/release', 'apps/desktop/dist', 'apps/desktop/out')) {
@@ -161,11 +175,60 @@ jobs:
           }
           Get-ChildItem "$env:RUNNER_TEMP\dist-collect"
 
-      - name: Upload Windows artifacts
-        if: inputs.targets == 'all' || inputs.targets == matrix.target
+      - name: Upload Windows x64 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: dsh-desktop-windows-${{ matrix.arch }}
+          name: dsh-desktop-windows-x64
+          path: ${{ runner.temp }}/dist-collect/
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-arm64:
+    if: inputs.windows_arm64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DSH_DESKTOP_TARGET_PLATFORM: win32
+      DSH_DESKTOP_TARGET_ARCH: arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop (unsigned)
+        run: pnpm run package:desktop:win:arm64:unsigned
+
+      - name: Collect artifacts
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\dist-collect" | Out-Null
+          foreach ($d in @('apps/desktop/release', 'apps/desktop/dist', 'apps/desktop/out')) {
+            if (Test-Path $d) {
+              Write-Host "=== $d ==="
+              Get-ChildItem $d | Format-Table Name, Length
+              Copy-Item -Path "$d\*" -Destination "$env:RUNNER_TEMP\dist-collect" -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Get-ChildItem "$env:RUNNER_TEMP\dist-collect"
+
+      - name: Upload Windows arm64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-desktop-windows-arm64
           path: ${{ runner.temp }}/dist-collect/
           if-no-files-found: warn
           retention-days: 14
