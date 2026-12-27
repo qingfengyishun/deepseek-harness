@@ -35,7 +35,7 @@ env:
 jobs:
   macos-arm64:
     if: inputs.macos_arm64
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 120
     defaults:
       run:
@@ -148,7 +148,7 @@ jobs:
 
   windows-x64:
     if: inputs.windows_x64
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 120
     defaults:
       run:
